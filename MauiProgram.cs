@@ -28,6 +28,10 @@ namespace Moviles2
             builder.Services.AddSingleton<HttpClient>();
             builder.Services.AddTransient<TramiteService>();
 
+            // Servicios de UI y Hardware
+            builder.Services.AddSingleton<IDialogService, DialogService>();
+            builder.Services.AddSingleton<IMediaService, MediaService>();
+
             // Parte A: Trámite Local (SQLite)
             builder.Services.AddTransient<TramiteViewModel>();
             builder.Services.AddTransient<ResumenTramiteViewModel>();
