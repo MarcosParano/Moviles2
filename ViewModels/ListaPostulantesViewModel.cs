@@ -1,20 +1,18 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Net.Http;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Microsoft.Maui.Controls;
-using Microsoft.Maui.Networking;
 using Moviles2.Interfaces;
 using Moviles2.Models;
+using Moviles2.Services;
 
 namespace Moviles2.ViewModels
 {
     public class ListaPostulantesViewModel : BindableObject
     {
-        private readonly HttpClient _httpClient;
+        private readonly IPostulantesApiService _postulantesApiService;
         private readonly ITramiteRepository _tramiteRepository;
         private string _mensajeEstado = "Cargando datos locales...";
         private bool _estaCargando;
@@ -40,9 +38,11 @@ namespace Moviles2.ViewModels
         public ICommand FiltrarEnTramiteCommand { get; }
         public ICommand MostrarTodosCommand { get; }
 
-        public ListaPostulantesViewModel(HttpClient httpClient, ITramiteRepository tramiteRepository)
+        public ListaPostulantesViewModel(
+            IPostulantesApiService postulantesApiService,
+            ITramiteRepository tramiteRepository)
         {
-            _httpClient = httpClient;
+            _postulantesApiService = postulantesApiService;
             _tramiteRepository = tramiteRepository;
 
             CargarDatosCommand = new Command(async () => await ObtenerPostulantesAsync());
@@ -85,77 +85,45 @@ namespace Moviles2.ViewModels
         {
             EstaCargando = true;
 
-            // Recargamos locales primero para evitar duplicados si apretás el botón dos veces
-            await CargarLocalesAsync();
-
-            if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
-            {
-                MensajeEstado = "Sin conexión a Internet. Mostrando solo datos locales.";
-                EstaCargando = false;
-                return;
-            }
-
-            MensajeEstado = "Acoplando datos desde la API...";
-
             try
             {
-                var response = await _httpClient.GetAsync("https://jsonplaceholder.typicode.com/users");
+                // Recargamos locales primero para evitar duplicados si apretás el botón dos veces
+                await CargarLocalesAsync();
 
-                if (!response.IsSuccessStatusCode)
+                MensajeEstado = "Acoplando datos desde la API...";
+
+                ResultadoApiPostulantes resultado = await _postulantesApiService.ObtenerPostulantesAsync();
+
+                if (!resultado.Exito)
                 {
-                    MensajeEstado = response.StatusCode switch
-                    {
-                        System.Net.HttpStatusCode.NotFound => "Error 404: Recurso no encontrado.",
-                        System.Net.HttpStatusCode.InternalServerError => "Error 500: Fallo del servidor.",
-                        System.Net.HttpStatusCode.ServiceUnavailable => "Error 503: Servidor en mantenimiento.",
-                        _ => $"Error HTTP {(int)response.StatusCode}"
-                    };
+                    MensajeEstado = resultado.MensajeError;
                     return;
                 }
 
-                var json = await response.Content.ReadAsStringAsync();
-                var opciones = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                var listaApi = JsonSerializer.Deserialize<List<PostulanteApi>>(json, opciones);
-
-                if (listaApi != null)
+                var rnd = new Random();
+                foreach (var item in resultado.Postulantes)
                 {
-                    var rnd = new Random();
-                    foreach (var item in listaApi)
+                    var tramite = new TramiteVigilador
                     {
-                        var tramite = new TramiteVigilador
-                        {
-                            NombreSolicitante = item.Name,
-                            TieneDNI = true,
-                            TieneBiometricos = rnd.Next(2) == 0,
-                            TieneSecundario = rnd.Next(2) == 0,
-                            TieneCurso = rnd.Next(2) == 0,
-                            TieneReincidencia = rnd.Next(2) == 0
-                        };
+                        NombreSolicitante = item.Name,
+                        TieneDNI = true,
+                        TieneBiometricos = rnd.Next(2) == 0,
+                        TieneSecundario = rnd.Next(2) == 0,
+                        TieneCurso = rnd.Next(2) == 0,
+                        TieneReincidencia = rnd.Next(2) == 0
+                    };
 
-                        if (tramite.RequisitosCompletos())
-                        {
-                            tramite.EstaPresentado = true;
-                            tramite.AprobarHabilitacion();
-                        }
-
-                        _todosLosPostulantes.Add(tramite);
-                        Postulantes.Add(tramite);
+                    if (tramite.RequisitosCompletos())
+                    {
+                        tramite.EstaPresentado = true;
+                        tramite.AprobarHabilitacion();
                     }
 
-                    MensajeEstado = $"Éxito: {_todosLosPostulantes.Count} trámites totales (Local + API).";
+                    _todosLosPostulantes.Add(tramite);
+                    Postulantes.Add(tramite);
                 }
-            }
-            catch (TaskCanceledException)
-            {
-                MensajeEstado = "Timeout: El servidor tardó demasiado en responder.";
-            }
-            catch (HttpRequestException ex)
-            {
-                MensajeEstado = $"Error de red: {ex.Message}";
-            }
-            catch (JsonException)
-            {
-                MensajeEstado = "Error de formato en los datos recibidos.";
+
+                MensajeEstado = $"Éxito: {_todosLosPostulantes.Count} trámites totales (Local + API).";
             }
             catch (Exception ex)
             {
@@ -187,8 +155,19 @@ namespace Moviles2.ViewModels
         private async Task IrADetalleAsync(TramiteVigilador postulanteSeleccionado)
         {
             if (postulanteSeleccionado == null) return;
-            var parametros = new Dictionary<string, object> { { "PostulanteElegido", postulanteSeleccionado } };
-            await Shell.Current.GoToAsync("DetalleApiPage", parametros);
+
+            try
+            {
+                var parametros = new Dictionary<string, object>
+                {
+                    { "PostulanteElegido", postulanteSeleccionado }
+                };
+                await Shell.Current.GoToAsync("DetalleApiPage", parametros);
+            }
+            catch (Exception ex)
+            {
+                MensajeEstado = $"Error al abrir el detalle: {ex.Message}";
+            }
         }
     }
 }

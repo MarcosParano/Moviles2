@@ -26,6 +26,7 @@ namespace Moviles2
             // Servicios base y repositorios
             builder.Services.AddSingleton<ITramiteRepository, TramiteRepositorySQLite>();
             builder.Services.AddSingleton<HttpClient>();
+            builder.Services.AddSingleton<IPostulantesApiService, PostulantesApiService>();
             builder.Services.AddTransient<TramiteService>();
 
             // Servicios de UI y Hardware
